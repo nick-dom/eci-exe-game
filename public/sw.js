@@ -1,6 +1,6 @@
 /* ECI.EXE — service worker: funcionamento offline do jogo.
    O PROGRESSO NÃO MORA AQUI (fica em localStorage/IndexedDB), então trocar de versão nunca apaga save. */
-const BUILD = 'eci-2026-12-03-2';           // troque a cada deploy
+const BUILD = 'eci-2026-12-03-3';           // troque a cada deploy
 const CACHE = 'eci-static-' + BUILD;
 const PRECACHE = [
   './', 'index.html', 'style.css', 'config.js', 'game.js', 'ai.js', 'settings.js', 'mobile.js', 'sync.js', 'terminal.js', 'pwa.js', 'data/puzzles.json',

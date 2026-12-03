@@ -36,7 +36,7 @@ let memory = {
   unlocked: [],           // chaves dos chefões secretos já desbloqueados
   apiMode: 'local',        // 'local' | 'server' | 'custom'  (a chave da Anthropic NUNCA fica no navegador)
   customEndpoint: '',         // ex: https://api.groq.com/openai/v1/chat/completions  ou  http://localhost:11434/v1/chat/completions
-  customModel: 'llama-3.3-70b-versatile',  // nome do modelo no endpoint custom (a CHAVE fica em storage separado, ver KEY_STORE)
+  customModel: 'openai/gpt-oss-20b',  // nome do modelo no endpoint custom (a CHAVE fica em storage separado, ver KEY_STORE)
   settings: null,
 };
 const DEFAULT_SETTINGS = {
@@ -212,7 +212,7 @@ function setApiKey(k){ try{ k ? localStorage.setItem(KEY_STORE, k) : localStorag
 
 /* Atalhos de provedor (todos exceto Anthropic falam o formato de chat da OpenAI) */
 const PROVIDER_PRESETS = {
-  groq:       { label:'Groq',        endpoint:'https://api.groq.com/openai/v1/chat/completions', model:'llama-3.3-70b-versatile' },
+  groq:       { label:'Groq',        endpoint:'https://api.groq.com/openai/v1/chat/completions', model:'openai/gpt-oss-20b' },
   openai:     { label:'OpenAI',      endpoint:'https://api.openai.com/v1/chat/completions',      model:'gpt-4o-mini' },
   openrouter: { label:'OpenRouter',  endpoint:'https://openrouter.ai/api/v1/chat/completions',   model:'meta-llama/llama-3.3-70b-instruct' },
   anthropic:  { label:'Anthropic',   endpoint:'https://api.anthropic.com/v1/messages',           model:'claude-haiku-5-5' },

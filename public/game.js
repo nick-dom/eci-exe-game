@@ -318,7 +318,7 @@ function updateAiConfigUI(){
   const radio = document.querySelector('input[name="aiMode"][value="'+(cfg.apiMode||'local')+'"]');
   if(radio) radio.checked = true;
   aiEndpointInput.value = cfg.customEndpoint||'';
-  aiModelInput.value = cfg.customModel||'llama-3.3-70b-versatile';
+  aiModelInput.value = cfg.customModel||'openai/gpt-oss-20b';
   aiKeyInput.value = '';   // a chave nunca volta pra tela
   aiKeyInput.placeholder = cfg.hasKey ? 'chave salva neste aparelho (••••) — digite outra para trocar' : 'chave de API (gsk_… / sk-…)';
   aiKeyClear.checked = false;

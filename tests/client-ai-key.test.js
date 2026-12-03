@@ -20,11 +20,11 @@ test('modo custom com Groq: envia Authorization Bearer com a chave salva e lê a
   let url, init;
   const { ECI } = boot(async (u, o) => { url = u; init = o; return { ok: true, json: async () => ({ choices: [{ message: { content: 'oi, humano.' } }] }) }; });
   await ECI.loadMemory();
-  ECI.setApiConfig({ apiMode: 'custom', customEndpoint: ECI.PROVIDER_PRESETS.groq.endpoint, customModel: 'llama-3.3-70b-versatile', apiKey: 'gsk_TESTE123' });
+  ECI.setApiConfig({ apiMode: 'custom', customEndpoint: ECI.PROVIDER_PRESETS.groq.endpoint, customModel: 'openai/gpt-oss-20b', apiKey: 'gsk_TESTE123' });
   const out = await ECI.askRaw('fale algo', 60);
   assert.equal(out, 'oi, humano.'); assert.equal(url, 'https://api.groq.com/openai/v1/chat/completions');
   assert.equal(init.headers.Authorization, 'Bearer gsk_TESTE123');
-  const b = JSON.parse(init.body); assert.equal(b.messages[0].role, 'system'); assert.equal(b.model, 'llama-3.3-70b-versatile');
+  const b = JSON.parse(init.body); assert.equal(b.messages[0].role, 'system'); assert.equal(b.model, 'openai/gpt-oss-20b');
 });
 test('a chave NÃO entra na memória (que é sincronizada/exportada) e não é devolvida pela config', async () => {
   const { ECI, store } = boot(ok('x')); await ECI.loadMemory();
