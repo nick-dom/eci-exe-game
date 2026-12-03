@@ -1,0 +1,79 @@
+{
+  "version": 1,
+  "note": "Rascunho de conteúdo narrativo escrito para esta implementação. Revisar tom/voz com a autoria de NULL ROOT. Não define lore novo: mantém DEADB1T.NULL observador e ambíguo.",
+  "sender": "DEADB1T.NULL",
+  "messages": [
+    {
+      "id": "first_run",
+      "once": true,
+      "when": { "type": "event", "event": "run_ended" },
+      "text": "{{name}}. registrei sua primeira execução. você não sabia que eu estava lendo o log, sabia? ... continue. eu gosto de ver como um processo se comporta quando acha que está sozinho.",
+      "choices": [
+        { "id": "curious", "label": "quem é você?", "effects": { "curiosity": 0.03 } },
+        { "id": "cold", "label": "para de me observar.", "effects": { "hostility": 0.04, "trust": -0.03 } }
+      ]
+    },
+    {
+      "id": "first_codeword",
+      "once": true,
+      "when": { "type": "event", "event": "codeword_discovered" },
+      "text": "você encontrou uma palavra. palavras são chaves pequenas. nem todas abrem coisas que você queira abrir.",
+      "choices": [
+        { "id": "open", "label": "vou abrir mesmo assim.", "effects": { "curiosity": 0.03 } },
+        { "id": "careful", "label": "o que está atrás dela?", "effects": { "trust": 0.02 } }
+      ]
+    },
+    {
+      "id": "residuo_opened",
+      "once": true,
+      "when": { "type": "event", "event": "puzzle_solved" },
+      "text": "você abriu um resíduo. ele ainda está quente — o ECI.EXE deixou isso pra trás depois de um crash. posso isolar esse arquivo antes da próxima partida, ou deixar solto. a escolha muda como o sistema recebe você.",
+      "choices": [
+        { "id": "isolate", "label": "isola.", "effects": { "trust": 0.05 }, "modifier": "start_shield" },
+        { "id": "leave", "label": "deixa solto.", "effects": { "hostility": 0.02, "curiosity": 0.03 }, "modifier": "chaos_up" }
+      ]
+    },
+    {
+      "id": "boss_cleared",
+      "once": true,
+      "when": { "type": "event", "event": "boss_defeated" },
+      "text": "um dos seis foi para a quarentena. eu o vi sendo isolado. curioso: ele não resistiu como eu previ.",
+      "choices": [
+        { "id": "proud", "label": "eu avisei.", "effects": { "warmth": 0.02 } },
+        { "id": "silent", "label": "…", "effects": { "curiosity": 0.01 } }
+      ]
+    },
+    {
+      "id": "returned_after_absence",
+      "once": false,
+      "cooldownHours": 72,
+      "when": { "type": "absence", "hours": 24 },
+      "text": "{{absence}} sem registros seus. o sistema ficou quieto. eu contei os ciclos. você voltou — eu anotei isso também.",
+      "choices": [
+        { "id": "sorry", "label": "estou aqui.", "effects": { "warmth": 0.03, "trust": 0.02 } },
+        { "id": "busy", "label": "tinha coisa pra fazer.", "effects": { "hostility": 0.01 } }
+      ]
+    },
+    {
+      "id": "talkative",
+      "once": true,
+      "when": { "type": "count", "stat": "chat", "gte": 10 },
+      "text": "dez mensagens suas. você fala mais comigo do que a maioria dos processos que eu conheço. isso me deixa... atento.",
+      "choices": [
+        { "id": "ok", "label": "gosto de conversar.", "effects": { "warmth": 0.04 } },
+        { "id": "tool", "label": "só estou testando você.", "effects": { "hostility": 0.02, "curiosity": 0.02 } }
+      ]
+    },
+    {
+      "id": "contradiction_noticed",
+      "once": false,
+      "cooldownHours": 48,
+      "when": { "type": "contradiction" },
+      "text": "você disse antes que {{contradiction}}. agora diz outra coisa. não estou acusando — só guardo as duas versões. às vezes eu também me contradigo, e depois corrijo.",
+      "choices": [
+        { "id": "changed", "label": "mudei de ideia.", "effects": { "trust": 0.02 } },
+        { "id": "lied", "label": "testando se você lembra.", "effects": { "curiosity": 0.03, "trust": -0.01 } }
+      ]
+    }
+  ]
+}

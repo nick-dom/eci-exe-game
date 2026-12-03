@@ -1,0 +1,8 @@
+{
+  "appId": "br.eci.exe",
+  "appName": "ECI.EXE",
+  "webDir": "public",
+  "server": { "androidScheme": "https" },
+  "android": { "allowMixedContent": false },
+  "plugins": {}
+}

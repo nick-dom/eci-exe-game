@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
+<title>ECI.EXE — o jogo</title>
+<meta name="description" content="ECI.EXE — um erro que virou consciência. Arcade de sobrevivência do universo NULL ROOT.">
+<meta name="theme-color" content="#05070f">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="ECI.EXE">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="preload" href="fonts/press-start-2p-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="wrap">
+
+  <!-- PALCO: canvas + HUD, sempre na proporção da arena -->
+  <div id="stage">
+    <canvas id="game" width="960" height="600" role="img" aria-label="Arena do jogo ECI.EXE. Use o leitor de eventos abaixo para acompanhar a partida."></canvas>
+    <div id="scanlines"></div>
+    <div id="vignette"></div>
+    <div id="shakeLayer"></div>
+
+    <!-- HUD -->
+    <div id="hud" class="hidden">
+      <div id="hudTop">
+        <div class="panel">
+          <div class="row"><span id="phaseName">FASE 1 — BUG</span></div>
+          <div class="label">INTELIGÊNCIA</div>
+          <div class="bar"><div id="barInt"></div></div>
+          <div class="label">CAOS</div>
+          <div class="bar"><div id="barCaos"></div></div>
+        </div>
+        <div class="panel" id="titleTag">ECI<span>.</span>EXE</div>
+        <div class="panel right">
+          <div class="row"><span>SCORE</span><span id="hScore">0</span></div>
+          <div class="row"><span>TEMPO</span><span id="hTime">00:00</span></div>
+          <div class="row"><span>CORE</span><span id="hCore">STABLE</span></div>
+          <div class="row"><span>IA</span><span id="aiStatus">LOCAL</span></div>
+          <div class="row" id="comboRow"><span>COMBO</span><span id="hCombo">x1</span></div>
+        </div>
+      </div>
+
+      <div id="hudBottom">
+        <div class="panel" id="hitsPanel">
+          <div class="label">INTEGRIDADE</div>
+          <div id="hitsRow"></div>
+        </div>
+        <div class="panel" id="ultPanel">
+          <div class="label">KERNEL PANIC</div>
+          <div class="bar ult"><div id="barUlt"></div></div>
+        </div>
+        <div class="panel" id="powersPanel">
+          <div class="power" id="pow-dash"><span class="k">ESPAÇO</span><span class="n">GLITCH</span><div class="cd"></div></div>
+          <div class="power locked" id="pow-seg"><span class="k">Q</span><span class="n">SEGFAULT</span><div class="cd"></div></div>
+          <div class="power locked" id="pow-rec"><span class="k">E</span><span class="n">RECURSION</span><div class="cd"></div></div>
+          <div class="power locked" id="pow-loop"><span class="k">R</span><span class="n">LOOP</span><div class="cd"></div></div>
+          <div class="power locked" id="pow-panic"><span class="k">F</span><span class="n">PANIC</span><div class="cd"></div></div>
+          <div class="power" id="pow-exploit"><span class="k">X</span><span class="n">EXPLOIT</span><div class="cd"></div></div>
+        </div>
+      </div>
+      <button id="btnPause" class="iconBtn" aria-label="Pausar">II</button>
+      <div id="captionBar" class="hidden" aria-hidden="true"></div>
+      <div id="seedTagHud"></div>
+    </div>
+    <div id="flash"></div>
+  </div>
+
+  <!-- CONTROLES TOUCH (preenchidos por mobile.js) -->
+  <div id="deck" class="hidden" aria-label="Controles de toque"></div>
+
+  <!-- MENU -->
+  <div id="menu" class="screen scroll">
+    <div class="screenInner">
+      <img src="assets/hero-portrait.png" id="heroArt" alt="Mascote ECI.EXE" width="150" height="150">
+      <h1 id="menuTitle">ECI<span>.</span>EXE</h1>
+      <p class="tagline">um erro que virou consciência.</p>
+      <p class="memLine hidden" id="memLine"></p>
+      <div class="menuBox">
+        <p><b>MISSÃO:</b> colete bugs, evolua através das 4 fases e sobreviva ao boss final DEBUG.EXE//ROOT.</p>
+        <p class="onlyDesktop"><b>MOVER</b> — setas / WASD &nbsp; <b>MIRAR</b> — mouse (clique atira)</p>
+        <p class="onlyDesktop"><b>ESPAÇO</b> — GLITCH (dash + invulnerável) &nbsp; <b>P</b> — pausa</p>
+        <p class="onlyDesktop"><b>Q · E · R</b> — poderes desbloqueados por fase</p>
+        <p class="onlyDesktop"><b>X</b> — EXPLOIT (segure p/ atirar; mira automática no alvo mais próximo)</p>
+        <p class="onlyDesktop"><b>F</b> — KERNEL PANIC (ultimate, carregue o medidor)</p>
+        <p class="onlyTouch"><b>JOYSTICK</b> — arraste para mover · <b>EXPLOIT</b> — segure para atirar (mira automática)</p>
+        <p class="onlyTouch"><b>GLITCH</b> — dash invulnerável · <b>Q/E/R</b> — poderes por fase · <b>PANIC</b> — ultimate</p>
+        <p class="warn">⚠ o sistema é instável. ele pode travar sozinho.</p>
+      </div>
+      <div class="menuRow">
+        <button id="btnStart">RUN eci.exe</button>
+        <button id="btnChat" class="secondary">CONVERSAR</button>
+      </div>
+      <div class="menuOpts">
+        <label class="cbLabel"><input type="checkbox" id="cbColorblind"> modo daltônico (cores alternativas)</label>
+        <div class="renameRow">
+          <input type="text" id="renameInput" maxlength="18" placeholder="renomear ECI.EXE" autocomplete="off" autocapitalize="off" spellcheck="false">
+          <button id="btnRename" class="secondary small">SALVAR</button>
+        </div>
+      </div>
+
+      <!-- CHEFÕES SECRETOS -->
+      <details class="menuBox foldBox" id="secretBossBox">
+        <summary>CHEFÕES SECRETOS <span id="secretBossCount">(0/6)</span></summary>
+        <p class="hintText">encontre a codeword no fim de cada fase (ou no fim da partida) e digite ela em CONVERSAR pra desbloquear.</p>
+        <div id="secretBossList" class="secretBossList"></div>
+      </details>
+
+      <!-- AJUSTES (acessibilidade, áudio, controles, dificuldade) -->
+      <details class="menuBox foldBox" id="settingsBox">
+        <summary>AJUSTES</summary>
+        <div class="setGrid">
+          <label for="setDifficulty">dificuldade</label>
+          <select id="setDifficulty">
+            <option value="calmo">calmo (7 vidas, inimigos lentos)</option>
+            <option value="normal">normal</option>
+            <option value="caotico">caótico (4 vidas, inimigos rápidos)</option>
+          </select>
+          <label for="setVolume">volume</label>
+          <input type="range" id="setVolume" min="0" max="100" step="5">
+          <label class="cbLabel"><input type="checkbox" id="setMusic"> música</label>
+          <label class="cbLabel"><input type="checkbox" id="setSfx"> efeitos sonoros</label>
+          <label class="cbLabel"><input type="checkbox" id="setCaptions"> legendas de som</label>
+          <label class="cbLabel"><input type="checkbox" id="setReduceMotion"> reduzir movimento (sem tremor, flash e glitch)</label>
+          <label class="cbLabel"><input type="checkbox" id="setAutoAim"> mira automática</label>
+          <label class="cbLabel"><input type="checkbox" id="setSoftCrash"> crashes suaves (nunca reiniciam a partida)</label>
+          <label class="cbLabel"><input type="checkbox" id="setHaptics"> vibração (Android)</label>
+          <label class="cbLabel"><input type="checkbox" id="setLeftHand"> controles invertidos (canhoto)</label>
+          <label for="setHudScale">tamanho da interface</label>
+          <input type="range" id="setHudScale" min="80" max="150" step="10">
+        </div>
+      </details>
+
+      <!-- CONTA E SINCRONIZAÇÃO -->
+      <details class="menuBox foldBox" id="accountBox">
+        <summary>CONTA &amp; SYNC <span id="syncStatus">(OFFLINE)</span></summary>
+        <p class="hintText" id="accountHint">crie uma conta para guardar sua memória, progresso e conversas e continuar em outro aparelho. sem conta, tudo fica só neste navegador.</p>
+        <div id="accountLoggedOut">
+          <input type="text" id="accUser" placeholder="usuário (3-20: a-z 0-9 _)" autocomplete="username" autocapitalize="off" spellcheck="false">
+          <input type="password" id="accPass" placeholder="senha (mín. 8)" autocomplete="current-password">
+          <div class="menuRow rowTight">
+            <button id="btnLogin" class="secondary small">ENTRAR</button>
+            <button id="btnRegister" class="secondary small">CRIAR CONTA</button>
+          </div>
+        </div>
+        <div id="accountLoggedIn" class="hidden">
+          <p class="hintText" id="accWho"></p>
+          <div class="menuRow rowTight">
+            <button id="btnSyncNow" class="secondary small">SINCRONIZAR</button>
+            <button id="btnLogout" class="secondary small">SAIR</button>
+          </div>
+          <div class="menuRow rowTight">
+            <button id="btnExport" class="secondary small">EXPORTAR MEUS DADOS</button>
+            <button id="btnDelete" class="secondary small danger">EXCLUIR CONTA</button>
+          </div>
+        </div>
+        <p class="hintText" id="accMsg" role="status"></p>
+        <details class="privacy">
+          <summary>o que a IA vê sobre mim?</summary>
+          <p class="hintText">Quando você usa a IA do servidor, ela recebe: suas respostas às perguntas do jogo, o nome do mascote, contadores de partidas e as últimas mensagens da conversa. Ela <b>não</b> recebe contatos, mensagens do aparelho, câmera, microfone, localização ou arquivos reais. Você pode exportar ou excluir tudo a qualquer momento.</p>
+        </details>
+      </details>
+
+      <!-- CONFIGURAÇÃO DE IA -->
+      <details class="menuBox foldBox" id="aiConfigBox">
+        <summary>CONFIGURAR IA <span id="aiConfigStatus">(LOCAL)</span></summary>
+        <p class="hintText">sem nada configurado, o jogo usa só falas locais (nunca depende de internet). com conta, a IA do servidor fica disponível; a chave de API nunca passa pelo seu navegador.</p>
+        <label class="cbLabel"><input type="radio" name="aiMode" value="local" id="aiModeLocal"> só local (padrão)</label>
+        <label class="cbLabel"><input type="radio" name="aiMode" value="server" id="aiModeServer"> IA do servidor (precisa de conta)</label>
+        <label class="cbLabel"><input type="radio" name="aiMode" value="custom" id="aiModeCustom"> endpoint próprio (ex: Ollama na sua rede)</label>
+        <input type="text" id="aiEndpointInput" placeholder="http://localhost:11434/v1/chat/completions" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <input type="text" id="aiModelInput" placeholder="gpt-oss:20b" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <button id="btnAiSave" class="secondary small">SALVAR IA</button>
+      </details>
+
+      <p class="installHint hidden" id="installHint"></p>
+      <button id="btnInstall" class="secondary small hidden">INSTALAR APP</button>
+      <div class="seedTag" id="seedTagMenu"></div>
+    </div>
+  </div>
+
+  <!-- MODO CONVERSA -->
+  <div id="chatModal" class="screen hidden" role="dialog" aria-modal="true" aria-labelledby="chatTitle">
+    <div class="dialogBox chatBox">
+      <div class="dialogTitleBar"><span id="chatTitle">CONVERSA — ECI.EXE</span><span class="blink">●</span></div>
+      <div id="chatLog" aria-live="polite"></div>
+      <div class="chatInputRow">
+        <input type="text" id="chatInput" maxlength="140" placeholder="digite algo pro ECI.EXE..." autocomplete="off" enterkeyhint="send">
+        <button id="btnChatSend" class="small">ENVIAR</button>
+      </div>
+      <button id="btnChatClose" class="secondary small">FECHAR</button>
+    </div>
+  </div>
+
+  <!-- CAPTCHA FALSO (easter egg) -->
+  <div id="captchaModal" class="screen hidden" role="dialog" aria-modal="true" aria-labelledby="captchaTitle">
+    <div class="dialogBox captchaBox">
+      <div class="dialogTitleBar"><span id="captchaTitle">VERIFICAÇÃO DE SEGURANÇA</span><span class="blink">●</span></div>
+      <p class="captchaText" id="captchaText">confirme que você não é um robô.</p>
+      <label class="captchaCheck"><input type="checkbox" id="captchaCheckbox"><span>não sou um robô</span></label>
+      <p class="captchaGlitchMsg hidden" id="captchaGlitchMsg"></p>
+    </div>
+  </div>
+
+  <!-- DIALOG (perguntas / "erros" da IA) -->
+  <div id="dialog" class="screen hidden" role="dialog" aria-modal="true" aria-labelledby="dialogTitle">
+    <div class="dialogBox">
+      <div class="dialogTitleBar"><span id="dialogTitle">ERRO</span><span class="blink">●</span></div>
+      <p id="dialogText"></p>
+      <div id="dialogOptions"></div>
+    </div>
+  </div>
+
+  <!-- PAUSA -->
+  <div id="pauseScreen" class="screen hidden" role="dialog" aria-modal="true" aria-labelledby="pauseTitle">
+    <div class="dialogBox">
+      <div class="dialogTitleBar"><span id="pauseTitle">PROCESSO SUSPENSO</span><span class="blink">●</span></div>
+      <div class="pauseOpts dialogOpts">
+        <button id="btnResume">&gt; CONTINUAR</button>
+        <button id="btnPauseMenu" class="secondary">&gt; ENCERRAR E VOLTAR AO MENU</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- CRASH -->
+  <div id="crash" class="screen hidden">
+    <pre id="crashText"></pre>
+  </div>
+
+  <!-- END SCREEN -->
+  <div id="endScreen" class="screen hidden">
+    <h1 id="endTitle"></h1>
+    <p id="endText"></p>
+    <p id="endScore"></p>
+    <div class="menuRow">
+      <button id="btnRetry">RUN eci.exe --retry</button>
+      <button id="btnEndMenu" class="secondary">MENU</button>
+    </div>
+  </div>
+
+  <!-- leitor de tela: anuncia eventos importantes -->
+  <div id="sr" class="srOnly" aria-live="polite" role="status"></div>
+</div>
+
+<script src="config.js"></script>
+<script src="ai.js"></script>
+<script src="game.js"></script>
+<script src="settings.js"></script>
+<script src="mobile.js"></script>
+<script src="sync.js"></script>
+<script src="terminal.js"></script>
+<script src="pwa.js"></script>
+</body>
+</html>

@@ -1,0 +1,19 @@
+{
+  "name": "eci-exe",
+  "version": "2.0.0",
+  "private": true,
+  "description": "ECI.EXE — arcade/investigação do universo NULL ROOT (PWA + API Vercel)",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "node scripts/dev-server.js",
+    "build:data": "node scripts/gen-puzzles.js",
+    "test": "node --test \"tests/*.test.js\"",
+    "test:e2e": "node tests/e2e/run.js"
+  },
+  "devDependencies": {
+    "playwright": ">=1.40.0"
+  }
+}

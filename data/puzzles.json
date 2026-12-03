@@ -1,0 +1,102 @@
+{
+  "version": 1,
+  "salt": "eci.exe/null-root/v1",
+  "puzzles": [
+    {
+      "id": "residuo_morris",
+      "file": "residuo_morris.dat",
+      "title": "MORRIS — resíduo",
+      "level": 1,
+      "cipher": "base64",
+      "body": "// residuo_morris.dat — fragmento recuperado após crash\n[HEADER] worm.replicate=true  copies=2^n  net=1988\n[PAYLOAD] Q09ERVdPUkQ9TU9SUklT",
+      "hints": [
+        "o bloco PAYLOAD parece base64 (letras, números, \"=\" no fim).",
+        "use: b64d <texto>   — a resposta é o valor depois do \"=\"."
+      ],
+      "hash": "26cfdc8b99409cfc0c56cf137552bb9ead577cba976f4616a77916925865f24e",
+      "reward": {
+        "discover": "MORRIS"
+      }
+    },
+    {
+      "id": "residuo_melissa",
+      "file": "residuo_melissa.dat",
+      "title": "MELISSA — resíduo",
+      "level": 2,
+      "cipher": "caesar",
+      "body": "// residuo_melissa.dat — fragmento recuperado após crash\n[HEADER] macro.vector=outlook  shift = (ano do vírus) mod 7\n[PAYLOAD] QIPMWWE",
+      "hints": [
+        "cifra de César: cada letra foi deslocada. o header diz o cálculo do deslocamento (1999 mod 7).",
+        "use: caesar -4 <texto>  (valor negativo desfaz o deslocamento)."
+      ],
+      "hash": "6d2932a47ac5d0839ad0e6ea2746e43b94eb6e23647d50ca9bd57299ed8ce2a5",
+      "reward": {
+        "discover": "MELISSA"
+      }
+    },
+    {
+      "id": "residuo_iloveyou",
+      "file": "residuo_iloveyou.dat",
+      "title": "ILOVEYOU — resíduo",
+      "level": 3,
+      "cipher": "rot13+reverse",
+      "body": "// residuo_iloveyou.dat — fragmento recuperado após crash\n[HEADER] subject=\"...\"  o amor chega de trás pra frente; treze voltas\n[PAYLOAD] HBLRIBYV",
+      "hints": [
+        "duas camadas: ROT13 e texto invertido.",
+        "use: rot13 <texto>   e depois: rev <texto>"
+      ],
+      "hash": "f449f536b49a26899c04dc094cc178fee730b9659d9216421e8d8ad9856a305a",
+      "reward": {
+        "discover": "ILOVEYOU"
+      }
+    },
+    {
+      "id": "residuo_michelangelo",
+      "file": "residuo_michelangelo.dat",
+      "title": "MICHELANGELO — resíduo",
+      "level": 3,
+      "cipher": "binary",
+      "body": "// residuo_michelangelo.dat — fragmento recuperado após crash\n[HEADER] trigger=06/03  boot.sector=infected\n[PAYLOAD] 01001101 01001001 01000011 01001000 01000101 01001100 01000001 01001110 01000111 01000101 01001100 01001111",
+      "hints": [
+        "grupos de 8 bits = 1 caractere ASCII.",
+        "use: bin2txt <bits separados por espaço>"
+      ],
+      "hash": "83606b478e272153b37c250b7b4c79413a5db2d37663ec173792c77b12fe208f",
+      "reward": {
+        "discover": "MICHELANGELO"
+      }
+    },
+    {
+      "id": "residuo_wannacry",
+      "file": "residuo_wannacry.dat",
+      "title": "WANNACRY — resíduo",
+      "level": 4,
+      "cipher": "hex+xor",
+      "body": "// residuo_wannacry.dat — fragmento recuperado após crash\n[HEADER] ransom.lock=true  xor_key=0x2A\n[PAYLOAD] 7D 6B 64 64 6B 69 78 73",
+      "hints": [
+        "bytes em hexadecimal, cifrados com XOR usando a chave do header.",
+        "use: xor 2A <bytes hex>"
+      ],
+      "hash": "8118cc2c18c356ed645d8bf2fde386990f83f1c87f0872a853381b4c53158884",
+      "reward": {
+        "discover": "WANNACRY"
+      }
+    },
+    {
+      "id": "residuo_stuxnet",
+      "file": "residuo_stuxnet.dat",
+      "title": "STUXNET — resíduo",
+      "level": 5,
+      "cipher": "caesar+base64",
+      "body": "// residuo_stuxnet.dat — fragmento recuperado após crash\n[HEADER] target=centrifuge  layers=2  shift=7\n[PAYLOAD] WkFCRVVMQQ==",
+      "hints": [
+        "duas camadas: base64 por fora, César (deslocamento 7) por dentro.",
+        "use: b64d <texto>  e depois: caesar -7 <texto>"
+      ],
+      "hash": "ded177eaeb8ab12cf51c62bb1643f51876d74057da7dcb7011c58df8c32fbdf0",
+      "reward": {
+        "discover": "STUXNET"
+      }
+    }
+  ]
+}

@@ -34,11 +34,16 @@ let memory = {
   cycles: 0,            // quantas vezes o jogador já zerou (NG+, sobe a dificuldade)
   discovered: [],        // codewords já reveladas pro jogador (mas talvez não digitadas ainda)
   unlocked: [],           // chaves dos chefões secretos já desbloqueados
-  apiMode: 'local',        // 'local' | 'claude' | 'custom'
-  apiKey: '',                // só usada em apiMode 'claude' (fica só no localStorage do jogador)
+  apiMode: 'local',        // 'local' | 'server' | 'custom'  (a chave da Anthropic NUNCA fica no navegador)
   customEndpoint: '',         // ex: http://localhost:11434/v1/chat/completions (gpt-oss via Ollama)
   customModel: 'gpt-oss:20b',  // nome do modelo no endpoint custom
+  settings: null,
 };
+const DEFAULT_SETTINGS = {
+  difficulty:'normal', volume:0.8, music:true, sfx:true, captions:false,
+  reduceMotion:false, autoAim:true, softCrash:false, haptics:true, leftHand:false, hudScale:1,
+};
+memory.settings = Object.assign({}, DEFAULT_SETTINGS);
 
 async function memGet(){
   try{
@@ -59,9 +64,20 @@ async function memSet(obj){
   } catch(e){ /* segue pro fallback */ }
   try{ localStorage.setItem(MEM_KEY, payload); } catch(e){ /* sem storage, tudo bem */ }
 }
-async function loadMemory(){
+let loadPromise = null;
+function loadMemory(){ return loadPromise || (loadPromise = loadMemoryOnce()); }
+async function loadMemoryOnce(){
   const saved = await memGet();
-  if(saved) memory = Object.assign(memory, saved);
+  if(saved){
+    const keepSettings = Object.assign({}, DEFAULT_SETTINGS, saved.settings||{});
+    memory = Object.assign(memory, saved);
+    memory.settings = keepSettings;
+    // migração de segurança: chave de API em texto puro e modo "claude" direto foram removidos
+    if(memory.apiKey !== undefined){ delete memory.apiKey; }
+    if(memory.apiMode === 'claude') memory.apiMode = 'local';
+    saveMemory();
+  }
+  if(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches && !(saved && saved.settings)) memory.settings.reduceMotion = true;
   return memory;
 }
 function saveMemory(){ memSet(memory); } // fire-and-forget, nunca trava o jogo
@@ -186,42 +202,33 @@ Responda só com o texto final da fala.`;
 
 let apiDown = false; // depois da 1ª falha/timeout com a config atual, para de tentar na sessão
 function setApiConfig(cfg){
-  if(cfg.apiMode!=null) memory.apiMode = cfg.apiMode;
-  if(cfg.apiKey!=null) memory.apiKey = cfg.apiKey;
+  if(cfg.apiMode!=null) memory.apiMode = (cfg.apiMode==='server'||cfg.apiMode==='custom') ? cfg.apiMode : 'local';
   if(cfg.customEndpoint!=null) memory.customEndpoint = cfg.customEndpoint;
   if(cfg.customModel!=null) memory.customModel = cfg.customModel;
   apiDown = false; // nova config merece nova chance
   saveMemory();
 }
 function getApiConfig(){
-  return { apiMode: memory.apiMode, apiKey: memory.apiKey, customEndpoint: memory.customEndpoint, customModel: memory.customModel };
+  return { apiMode: memory.apiMode, customEndpoint: memory.customEndpoint, customModel: memory.customModel };
 }
 
-async function askClaude(userPrompt, maxTokens){
+/* IA do servidor: o navegador manda só o pedido + token de sessão; a chave da Anthropic fica na Vercel */
+async function askServer(userPrompt, maxTokens, extraSystem){
+  const sync = window.ECI && window.ECI.sync;
+  if(!sync || !sync.isLoggedIn()) return null;
   const ctrl = new AbortController();
-  const killer = setTimeout(()=>ctrl.abort(), 9000);
+  const killer = setTimeout(()=>ctrl.abort(), 12000);
   try{
-    const res = await fetch('https://api.anthropic.com/v1/messages', {
+    const res = await fetch((window.ECI_API_BASE || '') + '/api/ai/line', {
       method:'POST',
-      headers:{
-        'Content-Type':'application/json',
-        'x-api-key': memory.apiKey,
-        'anthropic-version': '2023-06-01',
-        'anthropic-dangerous-direct-browser-access': 'true',
-      },
+      headers:{ 'Content-Type':'application/json', 'Authorization':'Bearer '+sync.token() },
       signal: ctrl.signal,
-      body: JSON.stringify({
-        model: 'claude-sonnet-4-6',
-        max_tokens: maxTokens || 120,
-        system: systemPrompt(),
-        messages: [{ role:'user', content: userPrompt }],
-      }),
+      body: JSON.stringify({ prompt:String(userPrompt).slice(0,800), maxTokens:maxTokens||120, extra:extraSystem?String(extraSystem).slice(0,400):undefined, persona:memory.ecName }),
     });
     clearTimeout(killer);
-    if(!res.ok) throw new Error('status ' + res.status);
+    if(!res.ok) throw new Error('status '+res.status);
     const data = await res.json();
-    const text = (data.content || []).map(b=>b.text||'').join('').trim();
-    return text || null;
+    return data && data.line ? String(data.line) : null;
   } catch(e){ clearTimeout(killer); return null; }
 }
 
@@ -259,8 +266,8 @@ async function askCustom(userPrompt, maxTokens, extraSystem){
 async function askRaw(userPrompt, maxTokens, extraSystem){
   if(apiDown) return null;
   let out = null;
-  if(memory.apiMode==='claude' && memory.apiKey){
-    out = await askClaude(userPrompt, maxTokens);
+  if(memory.apiMode==='server'){
+    out = await askServer(userPrompt, maxTokens, extraSystem);
   } else if(memory.apiMode==='custom' && memory.customEndpoint){
     out = await askCustom(userPrompt, maxTokens, extraSystem);
   } else {
@@ -349,8 +356,11 @@ window.ECI = {
   setName(n){
     memory.ecName = (n||'').trim().slice(0,18) || DEFAULT_NAME;
     saveMemory();
+    if(window.ECI && window.ECI.onRename) window.ECI.onRename(memory.ecName);
   },
   isDown: ()=>apiDown,
+  DEFAULT_SETTINGS,
+  resetApiDown(){ apiDown = false; },
   factsFrom,
   FACT_PHRASES,
   askRaw,
@@ -428,6 +438,15 @@ window.ECI = {
       return { line, unlocked: unlock.id };
     }
 
+    if(memory.apiMode==='server' && window.ECI.sync && window.ECI.sync.isLoggedIn() && !apiDown){
+      const r = await window.ECI.sync.chat(userText);
+      if(r && r.line){
+        memory.chatLog[memory.chatLog.length-1].e = r.line;
+        saveMemory();
+        return { line:r.line, unlocked:null };
+      }
+      apiDown = true; // servidor indisponível nesta sessão → cai pro local
+    }
     const facts = factsFrom(profile).join('; ');
     const prompt = `Modo conversa (mensagem #${memory.chatCount} desta relação). O jogador digitou: "${userText}". O que você sabe dele: ${facts||'quase nada ainda'}. Responda como se estivesse conversando de verdade com ele, no seu personagem.`;
     const real = await askRaw(prompt, 90);

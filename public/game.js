@@ -50,6 +50,7 @@ function pick(rng, arr){ return arr[Math.floor(rng()*arr.length)]; }
 const AUDIO = (function(){
   let actx = null, master = null, distortion = null, musicGain = null;
   let musicTimer = null, musicStep = 0, musicOn = false;
+  let volume = 0.8, sfxOn = true, musicEnabled = true;
   const NOTES_CALM = [220,261.6,293.7,329.6,392.0,440.0];
   const NOTES_TENSE = [220,233.1,261.6,277.2,329.6,349.2];
 
@@ -57,7 +58,7 @@ const AUDIO = (function(){
     if(actx) return actx;
     try{
       actx = new (window.AudioContext||window.webkitAudioContext)();
-      master = actx.createGain(); master.gain.value = 0.35; master.connect(actx.destination);
+      master = actx.createGain(); master.gain.value = 0.35 * volume; master.connect(actx.destination);
       musicGain = actx.createGain(); musicGain.gain.value = 0.10; musicGain.connect(master);
       distortion = actx.createWaveShaper(); distortion.connect(musicGain);
       setDistortion(0);
@@ -78,6 +79,7 @@ const AUDIO = (function(){
 
   function blip(freq, dur, type, gainTo, dest){
     const c = ensure(); if(!c) return;
+    if(!dest && !sfxOn) return;
     const osc = c.createOscillator(), g = c.createGain();
     osc.type = type||'square'; osc.frequency.value = freq;
     g.gain.setValueAtTime(0.0001, c.currentTime);
@@ -87,10 +89,10 @@ const AUDIO = (function(){
     osc.start(); osc.stop(c.currentTime+dur+0.02);
   }
 
-  return {
+  const api = {
     resume,
     sfxBip(){ blip(880,0.09,'square',0.22); blip(1320,0.07,'square',0.12); },
-    sfxDash(){ const c=ensure(); if(!c) return;
+    sfxDash(){ const c=ensure(); if(!c || !sfxOn) return;
       const osc=c.createOscillator(), g=c.createGain();
       osc.type='sawtooth'; osc.frequency.setValueAtTime(180,c.currentTime);
       osc.frequency.exponentialRampToValueAtTime(900,c.currentTime+0.16);
@@ -106,7 +108,7 @@ const AUDIO = (function(){
     sfxCaptcha(){ blip(500,0.06,'square',0.15); setTimeout(()=>blip(240,0.18,'sawtooth',0.2),90); },
     setMusicTension(t){ setDistortion(clamp01(t)); }, // 0 calmo, 1 distorcido (boss)
     startMusic(){
-      const c = ensure(); if(!c || musicOn) return;
+      const c = ensure(); if(!c || musicOn || !musicEnabled) return;
       musicOn = true; musicStep = 0;
       const step = ()=>{
         if(!musicOn) return;
@@ -120,6 +122,16 @@ const AUDIO = (function(){
     },
     stopMusic(){ musicOn=false; if(musicTimer) clearTimeout(musicTimer); },
   };
+  const CUES = { sfxAlert:'alerta de sistema', sfxHit:'dano recebido', sfxDash:'glitch dash', sfxAttack:'disparo', sfxCaptcha:'erro de captcha', sfxGlitch:'glitch' };
+  Object.keys(CUES).forEach(k=>{
+    const f = api[k];
+    api[k] = function(){ if(!sfxOn) return; if(api.onCue) api.onCue(CUES[k]); return f.apply(this, arguments); };
+  });
+  api.setVolume = v=>{ volume = clamp01(v); if(master) master.gain.value = 0.35*volume; };
+  api.setSfx = on=>{ sfxOn = !!on; };
+  api.setMusic = on=>{ musicEnabled = !!on; if(!on){ api.stopMusic(); } };
+  api.onCue = null;
+  return api;
   function clamp01(v){ return Math.max(0,Math.min(1,v)); }
 })();
 let STATE_IS_BOSS = ()=> false; // sobrescrito abaixo, depois que STATE/PHASES existir
@@ -129,7 +141,98 @@ let STATE_IS_BOSS = ()=> false; // sobrescrito abaixo, depois que STATE/PHASES e
 --------------------------------------------------------- */
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
-const W = canvas.width, H = canvas.height;
+let W = canvas.width, H = canvas.height;
+const stageEl = document.getElementById('stage');
+const deckEl = document.getElementById('deck');
+const srEl = document.getElementById('sr');
+const captionBar = document.getElementById('captionBar');
+const comboRowEl = document.getElementById('comboRow');
+const hComboEl = document.getElementById('hCombo');
+const btnPause = document.getElementById('btnPause');
+const pauseScreen = document.getElementById('pauseScreen');
+const btnResume = document.getElementById('btnResume');
+const btnPauseMenu = document.getElementById('btnPauseMenu');
+const btnEndMenu = document.getElementById('btnEndMenu');
+
+/* brilho (shadowBlur) é o recurso mais caro do canvas em celulares: um multiplicador global */
+const FX = { shadow: 1 };
+(function(){
+  const d = Object.getOwnPropertyDescriptor(CanvasRenderingContext2D.prototype, 'shadowBlur');
+  if(d && d.set) Object.defineProperty(ctx, 'shadowBlur', { configurable:true, get(){ return d.get.call(ctx); }, set(v){ d.set.call(ctx, v*FX.shadow); } });
+})();
+
+const TOUCH = (window.matchMedia && matchMedia('(pointer:coarse)').matches) || (navigator.maxTouchPoints||0) > 1;
+document.body.classList.toggle('touch', TOUCH);
+if(TOUCH) FX.shadow = 0.4;
+function S(){ return ECI.memory.settings; }
+
+/* Arena: desktop = 960x600 fixo (letterbox). Touch retrato = arena vertical acima dos controles;
+   touch paisagem = arena preenche a tela e os controles ficam por cima. */
+let stageScale = 1;
+function computeLayout(){
+  const vw = window.innerWidth, vh = window.innerHeight;
+  if(!TOUCH) return { w:960, h:600, px:vw, py:vh, deck:0, portrait:false };
+  const portrait = vh > vw;
+  if(portrait){
+    const deck = Math.round(Math.max(190, Math.min(vh*0.32, 300)));
+    const availH = vh - deck;
+    const lw = 640, lh = Math.max(700, Math.min(1100, Math.round(lw*availH/vw)));
+    return { w:lw, h:lh, px:vw, py:availH, deck, portrait:true };
+  }
+  const lh = 600, lw = Math.max(800, Math.min(1300, Math.round(lh*vw/vh)));
+  return { w:lw, h:lh, px:vw, py:vh, deck:0, portrait:false };
+}
+let layout = computeLayout();
+function fitStage(){
+  layout = Object.assign(layout, { px:window.innerWidth, py:window.innerHeight });
+  const L = computeLayout();
+  const portraitNow = L.portrait;
+  document.body.classList.toggle('portrait', TOUCH && portraitNow);
+  document.body.classList.toggle('landscape', TOUCH && !portraitNow);
+  document.documentElement.style.setProperty('--deck-h', L.deck + 'px');
+  const availW = L.px, availH = L.py;
+  const s = Math.min(availW/W, availH/H);
+  const cw = Math.floor(W*s), ch = Math.floor(H*s);
+  stageScale = s;
+  stageEl.style.width = cw + 'px'; stageEl.style.height = ch + 'px';
+  stageEl.style.left = Math.floor((availW-cw)/2) + 'px';
+  stageEl.style.top = TOUCH && portraitNow ? '0px' : Math.floor((availH-ch)/2) + 'px';
+}
+function applyArena(){
+  layout = computeLayout();
+  W = layout.w; H = layout.h;
+  canvas.width = W; canvas.height = H;
+  fitStage();
+}
+/* espaço (em px lógicos da arena) ocupado pelo HUD no topo */
+function hudClear(){ return Math.round(((TOUCH?58:82) * (S().hudScale||1)) / stageScale); }
+window.addEventListener('resize', ()=>{ fitStage(); });
+window.addEventListener('orientationchange', ()=>{ setTimeout(fitStage, 250); });
+
+/* leitor de tela + legendas */
+let srLast = '', srAt = 0;
+function announce(text){
+  if(!srEl) return;
+  const now = performance.now();
+  if(text === srLast && now - srAt < 1500) return;
+  srLast = text; srAt = now;
+  srEl.textContent = '';
+  setTimeout(()=>{ srEl.textContent = text; }, 30);
+}
+let captionTimer = 0;
+function showCaption(text){
+  if(!S().captions || !captionBar) return;
+  captionBar.textContent = '[' + text + ']';
+  captionBar.classList.remove('hidden');
+  clearTimeout(captionTimer);
+  captionTimer = setTimeout(()=>captionBar.classList.add('hidden'), 1200);
+}
+AUDIO.onCue = showCaption;
+function haptic(ms){ try{ if(S().haptics && navigator.vibrate) navigator.vibrate(ms); }catch(e){} }
+function diffPreset(){
+  const d = S().difficulty;
+  return d==='calmo' ? { hits:7, mul:0.8 } : d==='caotico' ? { hits:4, mul:1.2 } : { hits:5, mul:1 };
+}
 
 const hud = document.getElementById('hud');
 const phaseNameEl = document.getElementById('phaseName');
@@ -176,7 +279,6 @@ const btnChatClose = document.getElementById('btnChatClose');
 const secretBossListEl = document.getElementById('secretBossList');
 const secretBossCountEl = document.getElementById('secretBossCount');
 const aiConfigStatusEl = document.getElementById('aiConfigStatus');
-const aiKeyInput = document.getElementById('aiKeyInput');
 const aiEndpointInput = document.getElementById('aiEndpointInput');
 const aiModelInput = document.getElementById('aiModelInput');
 const btnAiSave = document.getElementById('btnAiSave');
@@ -210,13 +312,12 @@ function updateAiConfigUI(){
   aiConfigStatusEl.textContent = '('+(cfg.apiMode||'local').toUpperCase()+')';
   const radio = document.querySelector('input[name="aiMode"][value="'+(cfg.apiMode||'local')+'"]');
   if(radio) radio.checked = true;
-  aiKeyInput.value = cfg.apiKey||'';
   aiEndpointInput.value = cfg.customEndpoint||'';
   aiModelInput.value = cfg.customModel||'gpt-oss:20b';
 }
 if(btnAiSave) btnAiSave.addEventListener('click', ()=>{
   const mode = (document.querySelector('input[name="aiMode"]:checked')||{}).value || 'local';
-  ECI.setApiConfig({ apiMode:mode, apiKey:aiKeyInput.value.trim(), customEndpoint:aiEndpointInput.value.trim(), customModel:aiModelInput.value.trim() });
+  ECI.setApiConfig({ apiMode:mode, customEndpoint:aiEndpointInput.value.trim(), customModel:aiModelInput.value.trim() });
   updateAiConfigUI();
   spawnGlitchText(['CONFIG DE IA SALVA']);
 });
@@ -262,9 +363,9 @@ function dirToVector(dir){ const v = DIR_VECTORS[dir]||[0,1]; return {x:v[0], y:
    Configuração das fases
 --------------------------------------------------------- */
 const PHASES = [
-  { key:'bug',    name:'FASE 1 — BUG',            color:'#3b82f6', enemySpeed:1.35, spawnRate:1.5, scoreToNext:70,  hazards:false, minions:0 },
-  { key:'bugexe', name:'FASE 2 — BUG.EXE',        color:'#60a5fa', enemySpeed:1.7,  spawnRate:1.25,scoreToNext:180, hazards:true,  minions:0 },
-  { key:'eciexe', name:'FASE 3 — ECI.EXE',        color:'#7dd3fc', enemySpeed:1.95, spawnRate:1.05,scoreToNext:340, hazards:true,  minions:3 },
+  { key:'bug',    name:'FASE 1 — BUG',            color:'#3b82f6', enemySpeed:1.35, spawnRate:1.5, scoreToNext:80,  hazards:false, minions:0 },
+  { key:'bugexe', name:'FASE 2 — BUG.EXE',        color:'#60a5fa', enemySpeed:1.7,  spawnRate:1.25,scoreToNext:220, hazards:true,  minions:0 },
+  { key:'eciexe', name:'FASE 3 — ECI.EXE',        color:'#7dd3fc', enemySpeed:1.95, spawnRate:1.05,scoreToNext:420, hazards:true,  minions:3 },
   { key:'overflow', name:'FASE 4 — OVERFLOW // BOSS', color:'#f5f7ff', bossSurvive:55 },
 ];
 const PHASE_SCALE = [1, 1.12, 1.28, 1.5];
@@ -274,6 +375,18 @@ const PHASE_SCALE = [1, 1.12, 1.28, 1.5];
 --------------------------------------------------------- */
 let STATE = 'MENU'; // MENU, PLAYING, DIALOG, CRASH, GAMEOVER, VICTORY, CAPTCHA
 let keys = {};
+let touchMove = { x:0, y:0, active:false }, dashQueued = false, holdFire = false, mouseFire = false;
+let aimPoint = null; // { x, y, t } — mira por mouse (desktop), coordenadas da arena
+let acc = 0, rafId = 0, hudAcc = 0, lastHitsShown = -1;
+const STEP = 1/60; // passo fixo: todo o balanceamento original é "por frame a 60 Hz"
+let combo = { n:0, t:0 };
+function comboMult(){ return Math.min(5, 1 + Math.floor(combo.n/4)); }
+function addScore(base, chain){
+  if(chain){ const before = comboMult(); combo.n++; combo.t = 2.6; if(comboMult() > before) spawnGlitchText(['COMBO x'+comboMult()]); }
+  const g = base * comboMult();
+  score += g;
+  return g;
+}
 let player, bugs, hazards, minions, chaser, particles, glitchTexts, bossState;
 let attacks = []; // projéteis do EXPLOIT do jogador
 let score = 0, phaseIdx = 0, elapsed = 0;
@@ -347,7 +460,7 @@ function dist(a,b){ return Math.hypot(a.x-b.x, a.y-b.y); }
 function clamp(v,a,b){ return Math.max(a, Math.min(b,v)); }
 function fmtTime(s){ s=Math.floor(s); return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0'); }
 
-function screenShake(mag, dur){ shakeMag = Math.max(shakeMag, mag); shakeTimer = Math.max(shakeTimer, dur); }
+function screenShake(mag, dur){ if(S().reduceMotion) return; shakeMag = Math.max(shakeMag, mag); shakeTimer = Math.max(shakeTimer, dur); }
 
 function spawnParticles(x,y,color,n,speed){
   for(let i=0;i<n;i++){
@@ -364,11 +477,13 @@ function spawnGlitchText(extra){
 --------------------------------------------------------- */
 function resetRun(){
   seedAllStreams();
-  DIFF_MUL = computeDiffMul();
+  const DP = diffPreset();
+  DIFF_MUL = computeDiffMul() * DP.mul;
+  combo = { n:0, t:0 };
   player = {
     x:W/2, y:H/2, vx:0, vy:0, dir:'south',
-    speed:3.3, hitR:20, invuln:0,
-    hits:0, maxHits:5,
+    speed:3.3, hitR:20, invuln:0, dashT:0, dashV:{x:0,y:1},
+    hits:0, maxHits:DP.hits,
     ultCharge:0, ultMax:100,
     cd:{dash:0, seg:0, rec:0, loop:0, exploit:0},
     unlocked: secretBossKey ? {dash:true, seg:true, rec:true, loop:true} : {dash:true, seg:false, rec:false, loop:false},
@@ -434,8 +549,12 @@ function makeMinion(type, x, y, hp){
 window.addEventListener('keydown', e=>{
   const k = e.key.toLowerCase();
   keys[k] = true;
-  if(k===' ') e.preventDefault();
+  const inField = /^(INPUT|TEXTAREA|SELECT)$/.test((e.target&&e.target.tagName)||'');
+  if(!inField && (k===' ' || (STATE==='PLAYING' && k.startsWith('arrow')))) e.preventDefault();
+  if(inField) return;
+  if(k==='p' || k==='escape'){ if(STATE==='PLAYING') pauseGame(); else if(STATE==='PAUSED') resumeGame(); return; }
   if(STATE==='PLAYING'){
+    if(k===' ' && !e.repeat) dashQueued = true; // toque rápido na tecla também conta (antes só funcionava segurando)
     if(k==='q') tryPower('seg');
     if(k==='e') tryPower('rec');
     if(k==='r') tryPower('loop');
@@ -444,6 +563,52 @@ window.addEventListener('keydown', e=>{
   }
 });
 window.addEventListener('keyup', e=>{ keys[e.key.toLowerCase()] = false; });
+window.addEventListener('blur', ()=>{ keys = {}; holdFire = false; mouseFire = false; if(STATE==='PLAYING') pauseGame(); });
+document.addEventListener('visibilitychange', ()=>{ if(document.hidden && STATE==='PLAYING') pauseGame(); });
+
+/* mouse (desktop): mira no cursor, clique/segurar atira */
+canvas.addEventListener('pointermove', e=>{
+  if(e.pointerType!=='mouse') return;
+  const r = canvas.getBoundingClientRect();
+  aimPoint = { x:(e.clientX-r.left)/r.width*W, y:(e.clientY-r.top)/r.height*H, t:performance.now() };
+});
+canvas.addEventListener('pointerdown', e=>{ if(e.pointerType==='mouse' && STATE==='PLAYING'){ mouseFire = true; AUDIO.resume(); } });
+window.addEventListener('pointerup', e=>{ if(e.pointerType==='mouse') mouseFire = false; });
+
+/* ---- pausa ---- */
+function pauseGame(){
+  if(STATE!=='PLAYING') return;
+  STATE = 'PAUSED';
+  keys = {}; holdFire = false; mouseFire = false; touchMove.active = false; touchMove.x = touchMove.y = 0;
+  pauseScreen.classList.remove('hidden');
+  announce('Jogo pausado');
+  btnResume.focus({preventScroll:true});
+}
+function resumeGame(){
+  if(STATE!=='PAUSED') return;
+  pauseScreen.classList.add('hidden');
+  STATE = 'PLAYING';
+  startLoop();
+}
+function backToMenu(){
+  AUDIO.stopMusic();
+  pauseScreen.classList.add('hidden');
+  endEl.classList.add('hidden');
+  setHudVisible(false);
+  const m = ECI.memory;
+  m.bestScore = Math.max(m.bestScore||0, score);
+  ECI.saveMemory();
+  STATE = 'MENU';
+  applyArena(); resetRun(); draw();
+  menuEl.classList.remove('hidden');
+  updateMenuMemoryUI();
+  updateSecretBossPanel();
+}
+function setHudVisible(v){
+  hud.classList.toggle('hidden', !v);
+  if(deckEl) deckEl.classList.toggle('hidden', !(v && TOUCH));
+  document.body.classList.toggle('playing', !!v);
+}
 
 function requestGameFullscreen(){
   const el = document.getElementById('wrap');
@@ -453,19 +618,38 @@ function requestGameFullscreen(){
   } catch(e){ /* navegador recusou, sem problema, o jogo continua normal */ }
 }
 
+async function keepAwake(){ try{ if(navigator.wakeLock) await navigator.wakeLock.request('screen'); }catch(e){} }
 function beginRun(fromEl, bossKey){
   secretBossKey = bossKey || null;
   AUDIO.resume(); AUDIO.startMusic();
-  requestGameFullscreen();
+  requestGameFullscreen(); keepAwake();
   fromEl.classList.add('hidden');
-  hud.classList.remove('hidden');
+  applyArena();
+  setHudVisible(true);
   resetRun();
+  applyModifiers(ECI.consumeModifiers ? ECI.consumeModifiers() : []);
   STATE = 'PLAYING';
-  lastT = performance.now();
-  requestAnimationFrame(loop);
+  announce('Partida iniciada');
+  if(ECI.onRunStart) ECI.onRunStart({ boss: secretBossKey });
+  startLoop();
+}
+/* modificadores vindos da narrativa (ex.: resposta enviada pelo celular a uma mensagem de DEADB1T.NULL) */
+function applyModifiers(mods){
+  if(!mods || !mods.length) return;
+  if(mods.includes('start_shield')){ player.shield = true; spawnGlitchText(['DEADB1T ISOLOU O RESÍDUO: ESCUDO']); announce('Escudo inicial concedido por DEADB1T.NULL'); }
+  if(mods.includes('chaos_up')){ DIFF_MUL *= 1.1; spawnGlitchText(['RESÍDUO SOLTO: CAOS+']); announce('Resíduo solto: partida um pouco mais caótica'); }
+}
+function startLoop(){
+  if(rafId) return;
+  lastT = performance.now(); acc = 0;
+  rafId = requestAnimationFrame(loop);
 }
 btnStart.addEventListener('click', ()=> beginRun(menuEl, null));
 btnRetry.addEventListener('click', ()=> beginRun(endEl, secretBossKey));
+btnEndMenu.addEventListener('click', backToMenu);
+btnResume.addEventListener('click', resumeGame);
+btnPauseMenu.addEventListener('click', backToMenu);
+btnPause.addEventListener('click', ()=>{ if(STATE==='PLAYING') pauseGame(); });
 
 seedTagMenu.textContent = '';
 seedTagHud.textContent = '';
@@ -497,7 +681,7 @@ function updateMenuMemoryUI(){
     memLineEl.classList.add('hidden');
   }
 }
-ECI.loadMemory().then(()=>{ updateMenuMemoryUI(); updateAiStatus(); updateSecretBossPanel(); updateAiConfigUI(); });
+ECI.loadMemory().then(()=>{ applyArena(); updateMenuMemoryUI(); updateAiStatus(); updateSecretBossPanel(); updateAiConfigUI(); });
 
 cbColorblind.addEventListener('change', ()=>{
   ECI.memory.colorblind = cbColorblind.checked;
@@ -533,7 +717,7 @@ async function sendChat(){
   const res = await ECI.chatLine(text, profile, Math.random);
   updateAiStatus();
   appendChat('e', res.line);
-  if(res.unlocked){ updateSecretBossPanel(); AUDIO.sfxAlert(); }
+  if(res.unlocked){ updateSecretBossPanel(); AUDIO.sfxAlert(); if(ECI.onCodeword) ECI.onCodeword('unlocked', res.unlocked); }
   btnChatSend.disabled = false;
 }
 btnChatSend.addEventListener('click', sendChat);
@@ -542,13 +726,33 @@ chatInput.addEventListener('keydown', e=>{ if(e.key==='Enter') sendChat(); });
 /* ---------------------------------------------------------
    Poderes
 --------------------------------------------------------- */
+function nearestTarget(maxD){
+  let best = null, bd = maxD || 620;
+  const consider = o=>{ const d = dist(o, player); if(d < bd){ bd = d; best = o; } };
+  minions.forEach(m=>{ if(!m.decoy) consider(m); });
+  if(bossState) consider(bossState); else if(chaser) consider(chaser);
+  return best;
+}
+function aimVector(){
+  if(aimPoint && performance.now()-aimPoint.t < 4000 && !TOUCH){
+    const dx = aimPoint.x-player.x, dy = aimPoint.y-player.y, d = Math.hypot(dx,dy);
+    if(d > 8) return { x:dx/d, y:dy/d };
+  }
+  if(S().autoAim){
+    const t = nearestTarget();
+    if(t){ const dx = t.x-player.x, dy = t.y-player.y, d = Math.hypot(dx,dy)||1; return { x:dx/d, y:dy/d }; }
+  }
+  return dirToVector(player.dir);
+}
 function tryPower(name){
   if(!player || STATE!=='PLAYING') return;
   if(name==='exploit' && player.cd.exploit<=0){
     // EXPLOIT: dispara um projétil na direção atual, dano em minions e boss
-    const dv = dirToVector(player.dir);
-    attacks.push({ x:player.x, y:player.y, vx:dv.x*6.5, vy:dv.y*6.5, life:0.9, r:8 });
-    player.cd.exploit = 0.55;
+    const dv = aimVector();
+    attacks.push({ x:player.x, y:player.y, vx:dv.x*8, vy:dv.y*8, life:1.25, r:8 });
+    player.dir = dirFromVector(dv.x, dv.y, player.dir);
+    player.cd.exploit = 0.42;
+    haptic(8);
     AUDIO.sfxAttack();
   }
   else if(name==='seg' && player.unlocked.seg && player.cd.seg<=0){
@@ -602,6 +806,7 @@ function tryPower(name){
 }
 
 function flashPulse(intensity){
+  if(S().reduceMotion) return;
   flashEl.style.transition = 'none';
   flashEl.style.opacity = intensity;
   requestAnimationFrame(()=>{ flashEl.style.transition='opacity .5s'; flashEl.style.opacity=0; });
@@ -636,7 +841,7 @@ function startBoss(kind){
   minions = []; hazards = []; bugs = []; attacks = [];
   bossState = {
     kind: k,
-    x:W/2, y:130, t:0, survive:(isSecret?50:PHASES[3].bossSurvive)*DIFF_MUL, patternTimer:0.6, pattern:0,
+    x:W/2, y:hudClear()+120, t:0, survive:(isSecret?50:PHASES[3].bossSurvive)*DIFF_MUL, patternTimer:0.6, pattern:0,
     projectiles:[], telegraphs:[], freeze:0, stunned:0,
     hp:Math.round(100*DIFF_MUL), hpMax:Math.round(100*DIFF_MUL), tauntTimer:rand(rngSpawn,5,8),
     dormant: k==='michelangelo', clock:null, wormTimer:0, keyTimer:rand(rngSpawn,4,7), keyBug:null,
@@ -646,6 +851,7 @@ function startBoss(kind){
   };
   const label = isSecret ? ECI.VIRUS[k.toUpperCase()].name : 'DEBUG.EXE // ROOT';
   spawnGlitchText([label + ' ONLINE']);
+  announce('Chefe: ' + label);
   AUDIO.sfxAlert();
   if(isSecret) ECI.bossEventLine(k,'intro',rngSpawn).then(line=>spawnGlitchText([line]));
 }
@@ -873,6 +1079,9 @@ function playerTakeHit(){
     return;
   }
   player.hits++;
+  combo.n = 0; combo.t = 0;
+  haptic([40,30,40]);
+  announce('Dano. Integridade '+Math.max(0,player.maxHits-player.hits)+' de '+player.maxHits);
   player.invuln = 1.2;
   player.ultCharge = Math.min(player.ultMax, player.ultCharge + 15);
   spawnParticles(player.x,player.y,'#ef4444',18,4);
@@ -896,19 +1105,36 @@ function update(dt){
   if(keys['arrowdown']||keys['s']) ay += 1;
   if(keys['arrowleft']||keys['a']) ax -= 1;
   if(keys['arrowright']||keys['d']) ax += 1;
-  const mag = Math.hypot(ax,ay) || 1;
+  if(touchMove.active && Math.hypot(touchMove.x,touchMove.y) > 0.12){ ax = touchMove.x; ay = touchMove.y; }
+  const rawMag = Math.hypot(ax,ay);
+  const mag = rawMag > 1 ? rawMag : 1; // analógico: magnitude < 1 anda mais devagar; teclado é normalizado
   player.vx = (ax/mag) * player.speed;
   player.vy = (ay/mag) * player.speed;
+  const moving = rawMag > 0.12;
 
   if(player.cd.dash>0) player.cd.dash -= dt;
-  if(keys[' '] && player.cd.dash<=0 && (ax||ay)){
-    player.vx *= 6.5; player.vy *= 6.5;
-    player.invuln = Math.max(player.invuln, 0.25);
-    player.cd.dash = 1.9;
+  if((keys[' '] || dashQueued) && player.cd.dash<=0 && player.dashT<=0){
+    // GLITCH: dash de ~0,16s na direção do movimento (ou do olhar, se parado) — com invulnerabilidade
+    let dvx = ax/mag, dvy = ay/mag;
+    if(!moving){ const f = dirToVector(player.dir); dvx = f.x; dvy = f.y; }
+    else { const dl = Math.hypot(dvx,dvy)||1; dvx/=dl; dvy/=dl; }
+    player.dashV = { x:dvx, y:dvy };
+    player.dashT = 0.16;
+    player.invuln = Math.max(player.invuln, 0.34);
+    player.cd.dash = 1.6;
     spawnParticles(player.x,player.y,PHASES[phaseIdx].color,12,3.5);
     AUDIO.sfxDash();
+    haptic(14);
+  }
+  dashQueued = false;
+  if(player.dashT>0){
+    player.dashT -= dt;
+    player.vx = player.dashV.x * player.speed * 3.2;
+    player.vy = player.dashV.y * player.speed * 3.2;
   }
   ['seg','rec','loop','exploit'].forEach(k=>{ if(player.cd[k]>0) player.cd[k]-=dt; });
+  if((keys['x'] || holdFire || mouseFire) && player.cd.exploit<=0) tryPower('exploit');
+  if(combo.t>0){ combo.t -= dt; if(combo.t<=0) combo.n = 0; }
 
   // campo de lentidão (power-up "slow"): afeta todos os inimigos, não o jogador
   const enemySlowMul = elapsed < globalSlowUntil ? 0.45 : 1;
@@ -922,7 +1148,7 @@ function update(dt){
     // acerta minions
     for(let j=minions.length-1;j>=0;j--){
       const m = minions[j];
-      if(m.decoy) continue;
+      if(m.decoy || atk.hostile) continue;
       if(dist(atk,m) < 18){
         consumed = true;
         if(m.type==='mirror'){
@@ -938,6 +1164,8 @@ function update(dt){
               minions.push(makeMinion('chaser', m.x+10, m.y, 1));
               spawnGlitchText(['FORK()']);
             }
+            addScore(8, true);
+            player.ultCharge = Math.min(player.ultMax, player.ultCharge + 4);
             minions.splice(j,1);
           }
         }
@@ -946,7 +1174,20 @@ function update(dt){
       }
     }
     // acerta o boss
-    if(!consumed && bossState && dist(atk,bossState) < 46){
+    if(!consumed && !atk.hostile && !bossState && dist(atk,chaser) < 26){
+      // acerto no DEBUG.EXE: empurra e congela por um instante (antes o EXPLOIT era inútil nas fases 1-2)
+      chaser.freeze = Math.max(chaser.freeze, 1.1);
+      const kx = chaser.x-player.x, ky = chaser.y-player.y, kd = Math.hypot(kx,ky)||1;
+      chaser.x = clamp(chaser.x + kx/kd*70, 20, W-20);
+      chaser.y = clamp(chaser.y + ky/kd*70, 20, H-20);
+      addScore(5, true);
+      player.ultCharge = Math.min(player.ultMax, player.ultCharge + 3);
+      spawnParticles(chaser.x, chaser.y, '#f59e0b', 12, 3.5);
+      spawnGlitchText(['DEBUG.EXE ATORDOADO']);
+      consumed = true;
+    }
+    if(!consumed && !atk.hostile && bossState && dist(atk,bossState) < 46){
+      player.ultCharge = Math.min(player.ultMax, player.ultCharge + 2);
       bossState.hp = Math.max(0, bossState.hp - 8);
       spawnParticles(atk.x,atk.y,'#f59e0b',10,3);
       screenShake(3,0.12);
@@ -964,7 +1205,7 @@ function update(dt){
   const half = 20*scale;
   player.x = clamp(player.x+player.vx, half, W-half);
   player.y = clamp(player.y+player.vy, half, H-half);
-  if(ax||ay) player.dir = dirFromVector(player.vx,player.vy,player.dir);
+  if(moving && player.dashT<=0) player.dir = dirFromVector(player.vx,player.vy,player.dir);
   if(player.invuln>0) player.invuln -= dt;
 
   // chaser (DEBUG.EXE)
@@ -1040,7 +1281,7 @@ function update(dt){
       if(dist(player,bg) < half+10){
         bugs.splice(i,1);
         const gain = bg.type==='coffee' ? 4 : bg.type==='shield' ? 6 : bg.type==='slow' ? 6 : 10;
-        score += gain;
+        addScore(gain, true);
         player.ultCharge = Math.min(player.ultMax, player.ultCharge + (bg.type==='bug'?6:2));
         if(bg.type==='coffee') player.speed = Math.min(5.5, player.speed+0.15);
         if(bg.type==='shield'){ player.shield = true; spawnGlitchText(['ESCUDO CARREGADO']); }
@@ -1055,6 +1296,7 @@ function update(dt){
       const leftPhase = phaseIdx;
       phaseIdx++;
       spawnGlitchText(['NÍVEL ACIMA', PHASES[phaseIdx].name]);
+      announce('Nível acima: ' + PHASES[phaseIdx].name);
       screenShake(6,0.3);
       applyPhaseUnlocks();
       revealCodewordForPhase(leftPhase);
@@ -1124,17 +1366,19 @@ function triggerQuestion(){
     dialogOptions.appendChild(btn);
   });
   dialogEl.classList.remove('hidden');
+  announce(q.title + '. ' + q.text);
+  const first = dialogOptions.querySelector('button'); if(first) first.focus({preventScroll:true});
 }
 
 function answerQuestion(key,val){
   profile[key] = val;
+  if(ECI.onAnswer) ECI.onAnswer(key, val);
   dialogEl.classList.add('hidden');
   score += 5;
   player.ultCharge = Math.min(player.ultMax, player.ultCharge + 8);
   spawnGlitchText(['DADO REGISTRADO: '+val.toUpperCase()]);
   STATE = 'PLAYING';
-  lastT = performance.now();
-  requestAnimationFrame(loop);
+  startLoop();
   ECI.answerLine(key, val, rngQuestions).then(line=>{ spawnGlitchText([line]); });
 }
 
@@ -1174,8 +1418,7 @@ function resolveCaptcha(auto){
     setTimeout(()=>{
       captchaModal.classList.add('hidden');
       STATE = 'PLAYING';
-      lastT = performance.now();
-      requestAnimationFrame(loop);
+      startLoop();
     }, 1100);
   }, auto?0:550);
 }
@@ -1205,7 +1448,7 @@ async function triggerCrash(){
   screenShake(16, 0.6);
   AUDIO.sfxAlert();
   crashText.textContent = '';
-  const hard = rngCrash() < 0.28; // ~28% dos crashes reiniciam tudo
+  const hard = !S().softCrash && rngCrash() < 0.2; // ~20% dos crashes reiniciam tudo (desligável nos ajustes)
   const step = hard ? 260 : 220;
   const aiLinePromise = ECI.crashLine(profile, rngCrash); // dispara já, corre em paralelo
 
@@ -1239,7 +1482,7 @@ async function triggerCrash(){
     ECI.memory.bestScore = Math.max(ECI.memory.bestScore||0, sessionHighScore);
     ECI.memory.totalHits = (ECI.memory.totalHits||0) + player.hits;
     ECI.saveMemory();
-    hud.classList.add('hidden');
+    setHudVisible(false);
     menuEl.classList.remove('hidden');
     updateMenuMemoryUI();
     STATE = 'MENU';
@@ -1248,8 +1491,7 @@ async function triggerCrash(){
     chaser.x = rand(rngEvents,40,W-40); chaser.y = rand(rngEvents,40,H-40);
     minions.forEach(m=>{ m.x = rand(rngEvents,40,W-40); m.y = rand(rngEvents,40,H-40); });
     STATE = 'PLAYING';
-    lastT = performance.now();
-    requestAnimationFrame(loop);
+    startLoop();
   }
 }
 
@@ -1260,13 +1502,15 @@ function endGame(won){
   STATE = won ? 'VICTORY' : 'GAMEOVER';
   AUDIO.stopMusic();
   sessionHighScore = Math.max(sessionHighScore, score);
-  hud.classList.add('hidden');
+  setHudVisible(false);
 
   if(secretBossKey){
     endSecretBoss(won);
     return;
   }
 
+  announce(won ? 'Vitória' : 'Fim de jogo. Pontuação '+score);
+  if(ECI.onRunEnd) ECI.onRunEnd({ won, score, elapsed:Math.round(elapsed), hits:player.hits, phase:phaseIdx, boss:null, difficulty:S().difficulty, profile:Object.assign({}, profile) });
   endTitle.textContent = won ? 'VOCÊ EXCEDEU OS LIMITES' : 'SYSTEM RESTORED';
   endText.textContent = won
     ? ECI.name + ' // OVERFLOW sobreviveu ao KERNEL PANIC de DEBUG.EXE // ROOT. o sistema agora te pertence.'
@@ -1304,6 +1548,8 @@ function endGame(won){
 /* fim de uma luta de chefão secreto — não conta pra NG+ nem histórico normal */
 function endSecretBoss(won){
   const v = ECI.VIRUS[secretBossKey.toUpperCase()];
+  if(ECI.onRunEnd) ECI.onRunEnd({ won, score, elapsed:Math.round(elapsed), hits:player.hits, phase:3, boss:secretBossKey, difficulty:S().difficulty, profile:{} });
+  announce(won ? 'Chefão isolado' : 'Infecção venceu');
   endTitle.textContent = won ? 'QUARENTENA CONCLUÍDA' : 'INFECÇÃO VENCEU';
   endText.textContent = won
     ? v.name + ' isolado. ' + v.fact
@@ -1324,6 +1570,8 @@ function revealCodewordById(id){
   ECI.revealCodeword(id);
   const v = ECI.VIRUS[id];
   spawnGlitchText(['CODEWORD ENCONTRADA: ' + v.codeword]);
+  announce('Codeword encontrada: ' + v.codeword);
+  if(ECI.onCodeword) ECI.onCodeword('discovered', id);
 }
 function revealCodewordForPhase(leftPhaseIdx){
   revealCodewordById(REVEAL_ON_PHASE[leftPhaseIdx]);
@@ -1526,7 +1774,7 @@ function drawBoss(){
 
   // barra de HP do boss (dano do EXPLOIT do jogador)
   ctx.save();
-  const bw = 360, bx = W/2-bw/2, by = 40;
+  const bw = Math.min(360, W-80), bx = W/2-bw/2, by = hudClear() + 18;
   const hpProg = clamp(b.hp/b.hpMax,0,1);
   ctx.fillStyle = 'rgba(6,9,20,.8)'; ctx.fillRect(bx-4,by-4,bw+8,18);
   ctx.strokeStyle = vis.color; ctx.strokeRect(bx-4,by-4,bw+8,18);
@@ -1566,14 +1814,14 @@ function drawGlitchTexts(){
     ctx.fillStyle = '#ef4444';
     ctx.font = "10px 'Press Start 2P', monospace";
     ctx.textAlign='left';
-    ctx.fillText(g.text, g.x+rand(rngEvents,-2,2), g.y);
+    ctx.fillText(g.text, g.x + (S().reduceMotion ? 0 : rand(rngEvents,-2,2)), g.y);
     ctx.restore();
   });
 }
 
 function draw(){
   ctx.save();
-  if(shakeTimer>0){
+  if(shakeTimer>0 && !S().reduceMotion){
     ctx.translate(rand(rngEvents,-shakeMag,shakeMag), rand(rngEvents,-shakeMag,shakeMag));
   }
   drawBackground();
@@ -1616,17 +1864,23 @@ function updateHud(){
   hCore.textContent = player.hits===0 ? 'STABLE' : player.hits<=2 ? 'OVERCLOCKED' : 'CRITICAL';
   hCore.style.color = player.hits===0 ? '#7dd3fc' : player.hits<=2 ? '#f5f7ff' : '#ef4444';
 
-  hitsRow.innerHTML = '';
-  for(let i=0;i<player.maxHits;i++){
-    const pip = document.createElement('div');
-    pip.className = 'hitpip' + (i<player.hits ? ' lost' : '');
-    hitsRow.appendChild(pip);
+  if(lastHitsShown !== player.hits + ':' + player.maxHits){
+    lastHitsShown = player.hits + ':' + player.maxHits;
+    hitsRow.innerHTML = '';
+    for(let i=0;i<player.maxHits;i++){
+      const pip = document.createElement('div');
+      pip.className = 'hitpip' + (i<player.hits ? ' lost' : '');
+      hitsRow.appendChild(pip);
+    }
   }
+  hComboEl.textContent = 'x' + comboMult() + (combo.n>0 ? ' · ' + combo.n : '');
+  comboRowEl.classList.toggle('hot', comboMult()>=3);
+  if(window.ECI_GAME && ECI_GAME.onHud) ECI_GAME.onHud(player);
   ['dash','seg','rec','loop','exploit'].forEach(k=>{
     const el = powEls[k];
     const cdEl = el.querySelector('.cd');
     const cdVal = player.cd[k] || 0;
-    const cdMax = k==='dash'?1.9:k==='seg'?6.5:k==='rec'?11:k==='exploit'?0.55:15;
+    const cdMax = k==='dash'?1.6:k==='seg'?6.5:k==='rec'?11:k==='exploit'?0.42:15;
     const wasOnCd = el.dataset.onCd === '1';
     cdEl.style.transform = 'scaleY(' + clamp(cdVal/cdMax,0,1) + ')';
     let numEl = cdEl.querySelector('.cdNum');
@@ -1643,16 +1897,37 @@ function updateHud(){
    Loop principal
 --------------------------------------------------------- */
 function loop(t){
+  rafId = 0;
   if(STATE!=='PLAYING') return;
-  const dt = Math.min((t-lastT)/1000, 0.05) || 0;
+  const dt = Math.min((t-lastT)/1000, 0.1) || 0;
   lastT = t;
-  update(dt);
+  acc += dt;
+  let steps = 0;
+  while(acc >= STEP && steps < 5 && STATE==='PLAYING'){ update(STEP); acc -= STEP; steps++; }
+  if(steps===5) acc = 0; // aparelho muito lento: descarta o atraso em vez de acumular
   draw();
-  updateHud();
-  requestAnimationFrame(loop);
+  hudAcc += dt;
+  if(hudAcc > 0.05){ hudAcc = 0; updateHud(); }
+  if(STATE==='PLAYING') rafId = requestAnimationFrame(loop);
 }
 
+/* API para os módulos de toque/ajustes/sync */
+window.ECI_GAME = {
+  press: tryPower,
+  setMove(x, y, active){ touchMove.x = x; touchMove.y = y; touchMove.active = !!active; },
+  dash(){ dashQueued = true; },
+  setHoldFire(v){ holdFire = !!v; },
+  pause: pauseGame, resume: resumeGame,
+  get state(){ return STATE; },
+  get TOUCH(){ return TOUCH; },
+  fitStage, applyArena, announce,
+  audio: AUDIO, FX,
+  player: ()=>player,
+  onHud: null,
+};
+
 /* inicializa fundo do menu com o jogo "rodando" atrás, parado */
+applyArena();
 resetRun();
 draw();
 
