@@ -31,3 +31,7 @@ Arcade top-down em **HTML + CSS + JS puro** (sem build, sem backend), ~2.400 lin
 
 ## Preservado sem alterar
 Fases, balanceamento base, todos os chefões, falas locais, easter eggs, sprites, estética, memória do jogador (migrada sem perda).
+
+## Adendo (03/12/2026) — chave de IA do próprio jogador
+O item 4 acima continua valendo para a chave **do dono do jogo**: ela vive só em variável de ambiente no servidor. Foi adicionada uma opção *opt-in* ("endpoint próprio") em que o **jogador** cola a **sua** chave (Groq, OpenAI…): fica em `localStorage` sob chave separada (`eci_exe_ai_key`), nunca entra em `ECI.memory` (que é sincronizada/exportada), não é exibida de volta na tela e só é enviada ao endpoint que ele mesmo configurou. Risco residual: qualquer XSS futuro poderia lê-la — por isso o CSP `script-src 'self'` e a ausência de `innerHTML` com dados externos devem ser mantidos.
+

@@ -35,8 +35,8 @@ let memory = {
   discovered: [],        // codewords já reveladas pro jogador (mas talvez não digitadas ainda)
   unlocked: [],           // chaves dos chefões secretos já desbloqueados
   apiMode: 'local',        // 'local' | 'server' | 'custom'  (a chave da Anthropic NUNCA fica no navegador)
-  customEndpoint: '',         // ex: http://localhost:11434/v1/chat/completions (gpt-oss via Ollama)
-  customModel: 'gpt-oss:20b',  // nome do modelo no endpoint custom
+  customEndpoint: '',         // ex: https://api.groq.com/openai/v1/chat/completions  ou  http://localhost:11434/v1/chat/completions
+  customModel: 'llama-3.3-70b-versatile',  // nome do modelo no endpoint custom (a CHAVE fica em storage separado, ver KEY_STORE)
   settings: null,
 };
 const DEFAULT_SETTINGS = {
@@ -177,11 +177,12 @@ function tryUnlockByText(text){
 /* ---------------------------------------------------------
    IA real (plugável) com fallback local — nunca trava o jogo
    Suporta:
-   - Claude (api.anthropic.com), se o jogador colar a própria
-     chave (fica só no localStorage do navegador dele);
+   - IA do servidor (a chave fica na Vercel, nunca no navegador);
+   - endpoint próprio com a chave do jogador (Groq, OpenAI,
+     OpenRouter, Anthropic…): a chave fica só no localStorage
+     do navegador dele, em storage separado da memória;
    - qualquer endpoint compatível com o formato de chat da
-     OpenAI — é assim que se conversa com um gpt-oss rodando
-     localmente via `ollama run gpt-oss:20b` ou vLLM, ex:
+     OpenAI, inclusive um gpt-oss local via Ollama/vLLM, ex:
      http://localhost:11434/v1/chat/completions
    Sem nenhuma das duas configuradas, o jogo usa só os bancos
    de frases locais abaixo — o jogo nunca depende de rede.
@@ -201,15 +202,33 @@ Responda só com o texto final da fala.`;
 }
 
 let apiDown = false; // depois da 1ª falha/timeout com a config atual, para de tentar na sessão
+let lastApiError = ''; // motivo legível da última falha do modo custom (usado pelo botão TESTAR)
+
+/* A chave de API do jogador fica em localStorage SEPARADO da memória: nunca é sincronizada, exportada nem enviada ao servidor do jogo.
+   Ela só sai do aparelho rumo ao endpoint que o próprio jogador configurou. */
+const KEY_STORE = 'eci_exe_ai_key';
+function getApiKey(){ try{ return localStorage.getItem(KEY_STORE) || ''; }catch(e){ return ''; } }
+function setApiKey(k){ try{ k ? localStorage.setItem(KEY_STORE, k) : localStorage.removeItem(KEY_STORE); }catch(e){ /* sem storage: a chave vale só até recarregar */ } }
+
+/* Atalhos de provedor (todos exceto Anthropic falam o formato de chat da OpenAI) */
+const PROVIDER_PRESETS = {
+  groq:       { label:'Groq',        endpoint:'https://api.groq.com/openai/v1/chat/completions', model:'llama-3.3-70b-versatile' },
+  openai:     { label:'OpenAI',      endpoint:'https://api.openai.com/v1/chat/completions',      model:'gpt-4o-mini' },
+  openrouter: { label:'OpenRouter',  endpoint:'https://openrouter.ai/api/v1/chat/completions',   model:'meta-llama/llama-3.3-70b-instruct' },
+  anthropic:  { label:'Anthropic',   endpoint:'https://api.anthropic.com/v1/messages',           model:'claude-haiku-5-5' },
+  ollama:     { label:'Ollama (local)', endpoint:'http://localhost:11434/v1/chat/completions',   model:'gpt-oss:20b' },
+};
+
 function setApiConfig(cfg){
   if(cfg.apiMode!=null) memory.apiMode = (cfg.apiMode==='server'||cfg.apiMode==='custom') ? cfg.apiMode : 'local';
   if(cfg.customEndpoint!=null) memory.customEndpoint = cfg.customEndpoint;
   if(cfg.customModel!=null) memory.customModel = cfg.customModel;
-  apiDown = false; // nova config merece nova chance
+  if(cfg.apiKey!=null) setApiKey(String(cfg.apiKey).trim());   // undefined/null = mantém; '' = apaga
+  apiDown = false; lastApiError = ''; // nova config merece nova chance
   saveMemory();
 }
 function getApiConfig(){
-  return { apiMode: memory.apiMode, customEndpoint: memory.customEndpoint, customModel: memory.customModel };
+  return { apiMode: memory.apiMode, customEndpoint: memory.customEndpoint, customModel: memory.customModel, hasKey: !!getApiKey() };
 }
 
 /* IA do servidor: o navegador manda só o pedido + token de sessão; a chave da Anthropic fica na Vercel */
@@ -232,35 +251,57 @@ async function askServer(userPrompt, maxTokens, extraSystem){
   } catch(e){ clearTimeout(killer); return null; }
 }
 
-/* endpoint compatível OpenAI-chat — é o formato que Ollama/vLLM expõem
-   pra rodar gpt-oss localmente (o repositório do modelo em si não roda
-   dentro do navegador; ele precisa de uma GPU e um servidor local) */
-async function askCustom(userPrompt, maxTokens, extraSystem){
-  if(!memory.customEndpoint) return null;
+/* endpoint próprio: formato OpenAI-chat (Groq, OpenAI, OpenRouter, Ollama, vLLM…) ou Anthropic (detectado pela URL).
+   Chamada direta do navegador → o provedor precisa aceitar CORS (Groq, OpenAI, OpenRouter e Anthropic aceitam). */
+function httpErrorText(status){
+  if(status===401||status===403) return 'chave recusada (confira se está certa e se tem acesso ao modelo)';
+  if(status===404) return 'endpoint ou modelo não encontrado';
+  if(status===429) return 'limite de uso do provedor atingido';
+  return 'erro ' + status + ' do provedor';
+}
+async function callCustom(userPrompt, maxTokens, extraSystem){
+  if(!memory.customEndpoint) return { text:null, error:'endpoint vazio' };
+  const endpoint = memory.customEndpoint, model = memory.customModel || '', key = getApiKey();
+  const isAnthropic = /(^|\/\/)api\.anthropic\.com\//i.test(endpoint);
+  const system = systemPrompt(extraSystem);
+  const tokens = /gpt-oss/i.test(model) ? Math.max(maxTokens||120, 512) : (maxTokens||120);
+  let headers = { 'Content-Type':'application/json' }, body;
+  if(isAnthropic){
+    if(key){ headers['x-api-key'] = key; headers['anthropic-version'] = '2023-06-01'; headers['anthropic-dangerous-direct-browser-access'] = 'true'; }
+    body = { model, max_tokens:tokens, system, messages:[{ role:'user', content:userPrompt }] };
+  } else {
+    if(key) headers['Authorization'] = 'Bearer ' + key;
+    body = { model, max_tokens:tokens, messages:[{ role:'system', content:system }, { role:'user', content:userPrompt }] };
+    if(/gpt-oss/i.test(model)) body.reasoning_effort = 'low';   // raciocínio curto: senão os tokens acabam antes da fala
+  }
   const ctrl = new AbortController();
   const killer = setTimeout(()=>ctrl.abort(), 12000);
   try{
-    const res = await fetch(memory.customEndpoint, {
-      method:'POST',
-      headers:{ 'Content-Type':'application/json' },
-      signal: ctrl.signal,
-      body: JSON.stringify({
-        model: memory.customModel || 'gpt-oss:20b',
-        max_tokens: maxTokens || 120,
-        messages: [
-          { role:'system', content: systemPrompt(extraSystem) },
-          { role:'user', content: userPrompt },
-        ],
-      }),
-    });
+    const res = await fetch(endpoint, { method:'POST', headers, signal:ctrl.signal, body:JSON.stringify(body) });
     clearTimeout(killer);
-    if(!res.ok) throw new Error('status ' + res.status);
+    if(!res.ok) return { text:null, error:httpErrorText(res.status) };
     const data = await res.json();
-    const text = data.choices && data.choices[0] && data.choices[0].message
+    let text = data.choices && data.choices[0] && data.choices[0].message
       ? data.choices[0].message.content
       : (data.content && data.content[0] && data.content[0].text) || null;
-    return text ? text.trim() : null;
-  } catch(e){ clearTimeout(killer); return null; }
+    if(text) text = String(text).replace(/<think>[\s\S]*?<\/think>/gi,'').trim();
+    return text ? { text, error:'' } : { text:null, error:'resposta vazia do modelo' };
+  } catch(e){
+    clearTimeout(killer);
+    return { text:null, error: e && e.name==='AbortError' ? 'tempo esgotado (12s)' : 'falha de rede (ou o provedor bloqueou CORS)' };
+  }
+}
+async function askCustom(userPrompt, maxTokens, extraSystem){
+  const r = await callCustom(userPrompt, maxTokens, extraSystem);
+  lastApiError = r.error;
+  return r.text;
+}
+/* usado pelo botão TESTAR: faz 1 chamada real e devolve { ok, reason } — não mexe em apiDown */
+async function testApi(){
+  if(memory.apiMode==='server') return { ok:false, reason:'modo servidor: confira /api/health no seu deploy' };
+  if(memory.apiMode!=='custom') return { ok:false, reason:'escolha "endpoint próprio" e salve primeiro' };
+  const r = await callCustom('Diga "ok" em uma palavra.', 20, '');
+  return r.text ? { ok:true, reason:'funcionou: ' + r.text.slice(0,40) } : { ok:false, reason:r.error };
 }
 
 async function askRaw(userPrompt, maxTokens, extraSystem){
@@ -364,7 +405,8 @@ window.ECI = {
   factsFrom,
   FACT_PHRASES,
   askRaw,
-  setApiConfig, getApiConfig,
+  setApiConfig, getApiConfig, testApi, PROVIDER_PRESETS,
+  get lastApiError(){ return lastApiError; },
   local: { LOCAL_CRASH_TPL, LOCAL_TAUNT_TPL, LOCAL_ANSWER_TPL, LOCAL_PHASE_TPL, LOCAL_CHAT_TPL, LOCAL_SUMMARY_TPL, localLine },
 
   // --- lore / codewords / chefões secretos ---

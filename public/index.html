@@ -169,13 +169,25 @@
       <!-- CONFIGURAÇÃO DE IA -->
       <details class="menuBox foldBox" id="aiConfigBox">
         <summary>CONFIGURAR IA <span id="aiConfigStatus">(LOCAL)</span></summary>
-        <p class="hintText">sem nada configurado, o jogo usa só falas locais (nunca depende de internet). com conta, a IA do servidor fica disponível; a chave de API nunca passa pelo seu navegador.</p>
+        <p class="hintText">sem nada configurado, o jogo usa só falas locais (nunca depende de internet). <b>IA do servidor</b>: a chave fica na Vercel e nunca passa pelo seu navegador. <b>endpoint próprio</b>: use a SUA chave (Groq, OpenAI, OpenRouter, Anthropic, Ollama…); ela fica só neste aparelho e vai direto ao provedor que você escolher.</p>
         <label class="cbLabel"><input type="radio" name="aiMode" value="local" id="aiModeLocal"> só local (padrão)</label>
         <label class="cbLabel"><input type="radio" name="aiMode" value="server" id="aiModeServer"> IA do servidor (precisa de conta)</label>
-        <label class="cbLabel"><input type="radio" name="aiMode" value="custom" id="aiModeCustom"> endpoint próprio (ex: Ollama na sua rede)</label>
-        <input type="text" id="aiEndpointInput" placeholder="http://localhost:11434/v1/chat/completions" autocomplete="off" autocapitalize="off" spellcheck="false">
-        <input type="text" id="aiModelInput" placeholder="gpt-oss:20b" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <label class="cbLabel"><input type="radio" name="aiMode" value="custom" id="aiModeCustom"> endpoint próprio (sua chave de API)</label>
+        <select id="aiPresetSelect" aria-label="provedor de IA">
+          <option value="">provedor… (preenche endpoint e modelo)</option>
+          <option value="groq">Groq</option>
+          <option value="openai">OpenAI</option>
+          <option value="openrouter">OpenRouter</option>
+          <option value="anthropic">Anthropic</option>
+          <option value="ollama">Ollama (local)</option>
+        </select>
+        <input type="text" id="aiEndpointInput" placeholder="https://api.groq.com/openai/v1/chat/completions" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <input type="text" id="aiModelInput" placeholder="llama-3.3-70b-versatile" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <input type="password" id="aiKeyInput" placeholder="chave de API (gsk_… / sk-…)" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <label class="cbLabel"><input type="checkbox" id="aiKeyClear"> apagar a chave salva neste aparelho</label>
+        <p class="hintText" id="aiTestResult" role="status"></p>
         <button id="btnAiSave" class="secondary small">SALVAR IA</button>
+        <button id="btnAiTest" class="secondary small">TESTAR</button>
       </details>
 
       <p class="installHint hidden" id="installHint"></p>

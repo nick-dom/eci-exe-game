@@ -281,6 +281,11 @@ const secretBossCountEl = document.getElementById('secretBossCount');
 const aiConfigStatusEl = document.getElementById('aiConfigStatus');
 const aiEndpointInput = document.getElementById('aiEndpointInput');
 const aiModelInput = document.getElementById('aiModelInput');
+const aiKeyInput = document.getElementById('aiKeyInput');
+const aiKeyClear = document.getElementById('aiKeyClear');
+const aiPresetSelect = document.getElementById('aiPresetSelect');
+const aiTestResult = document.getElementById('aiTestResult');
+const btnAiTest = document.getElementById('btnAiTest');
 const btnAiSave = document.getElementById('btnAiSave');
 
 function updateSecretBossPanel(){
@@ -313,13 +318,32 @@ function updateAiConfigUI(){
   const radio = document.querySelector('input[name="aiMode"][value="'+(cfg.apiMode||'local')+'"]');
   if(radio) radio.checked = true;
   aiEndpointInput.value = cfg.customEndpoint||'';
-  aiModelInput.value = cfg.customModel||'gpt-oss:20b';
+  aiModelInput.value = cfg.customModel||'llama-3.3-70b-versatile';
+  aiKeyInput.value = '';   // a chave nunca volta pra tela
+  aiKeyInput.placeholder = cfg.hasKey ? 'chave salva neste aparelho (••••) — digite outra para trocar' : 'chave de API (gsk_… / sk-…)';
+  aiKeyClear.checked = false;
 }
+if(aiPresetSelect) aiPresetSelect.addEventListener('change', ()=>{
+  const p = ECI.PROVIDER_PRESETS[aiPresetSelect.value];
+  if(!p) return;
+  aiEndpointInput.value = p.endpoint; aiModelInput.value = p.model;
+  const custom = document.getElementById('aiModeCustom'); if(custom) custom.checked = true;
+});
 if(btnAiSave) btnAiSave.addEventListener('click', ()=>{
   const mode = (document.querySelector('input[name="aiMode"]:checked')||{}).value || 'local';
-  ECI.setApiConfig({ apiMode:mode, customEndpoint:aiEndpointInput.value.trim(), customModel:aiModelInput.value.trim() });
+  const typed = aiKeyInput.value.trim();
+  ECI.setApiConfig({
+    apiMode:mode, customEndpoint:aiEndpointInput.value.trim(), customModel:aiModelInput.value.trim(),
+    apiKey: aiKeyClear.checked ? '' : (typed || undefined),   // vazio e sem "apagar" = mantém a chave que já estava salva
+  });
   updateAiConfigUI();
+  aiTestResult.textContent = '';
   spawnGlitchText(['CONFIG DE IA SALVA']);
+});
+if(btnAiTest) btnAiTest.addEventListener('click', async ()=>{
+  aiTestResult.textContent = 'testando…';
+  const r = await ECI.testApi();
+  aiTestResult.textContent = (r.ok ? '✔ ' : '✖ ') + r.reason;
 });
 
 const captchaModal = document.getElementById('captchaModal');

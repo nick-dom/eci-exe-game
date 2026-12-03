@@ -14,7 +14,7 @@
  (validação+ (validador (quando       (curto/    (traços que     (cifras,
   reducer)    de IA)     DEADB1T fala) longo     evoluem)        hash c/ sal)
                                       prazo)
-        ai-adapter.js  (Anthropic, só no servidor)      store.js → Upstash Redis | arquivo | memória
+        ai-adapter.js  (Groq/OpenAI/Anthropic/compatível, só no servidor)      store.js → Upstash Redis | arquivo | memória
 ```
 
 ## Módulos pedidos → onde estão

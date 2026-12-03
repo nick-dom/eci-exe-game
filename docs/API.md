@@ -12,5 +12,5 @@
 | POST | `/api/account/delete` | `{password}` → apaga tudo e revoga sessões |
 | POST | `/api/account/recover` | reconstrói o estado a partir do log |
 | GET | `/api/account/sessions` · POST `/api/account/revoke` `{sid}` | gerência de sessões |
-| GET | `/api/health` | `{ok, ai, db}` |
+| GET | `/api/health` | `{ok, ai, aiProvider, db}` |
 Erros: `{error}` com 400/401/403/404/409/413/429/500.
